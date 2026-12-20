@@ -1,0 +1,5 @@
+*.cmd text eol=crlf
+*.ini text eol=crlf
+*.txt text eol=crlf
+*.jpg binary
+*.png binary

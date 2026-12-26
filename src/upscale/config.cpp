@@ -409,6 +409,7 @@ Config ReadConfig(IniText& ini, std::vector<std::string>* warnings) {
     c.upscalerSharpness = r.Float("Upscaler", "Sharpness", c.upscalerSharpness, 0.f, 1.f);
     c.upscalerMode = r.UpscalerModeValue("Upscaler", "Mode", c.upscalerMode);
     c.upscalerModeKey = r.Key("Upscaler", "ModeKey", c.upscalerModeKey);
+    c.upscalerSaveState = r.Bool("Upscaler", "SaveState", c.upscalerSaveState);
     c.live = ReadLive(r);
     c.passTimers = r.Bool("Diagnostics", "PassTimers", c.passTimers);
     c.passDetail = r.Bool("Diagnostics", "PassDetail", c.passDetail);
@@ -482,6 +483,141 @@ Config LoadConfig(const std::wstring& iniPath, IniReport* report) {
     const bool found = ReadIniFile(iniPath, &text);
     if (report) report->found = found;
     return ParseConfig(found ? text : std::string(), report ? &report->warnings : nullptr);
+}
+
+namespace {
+
+bool SameName(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    return true;
+}
+
+// The section name of a "[name]" line, or nullopt.
+std::optional<std::string_view> SectionOf(std::string_view line) {
+    const std::string_view t = Trim(line);
+    if (t.size() < 2 || t.front() != '[') return std::nullopt;
+    const size_t end = t.find(']');
+    if (end == std::string_view::npos) return std::nullopt;
+    return Trim(t.substr(1, end - 1));
+}
+
+}  // namespace
+
+std::string SetIniValue(std::string_view text, std::string_view section, std::string_view key, std::string_view value) {
+    const std::string eol = text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
+    struct Line {
+        std::string_view body, end;  // the line without and with its line end
+    };
+    std::vector<Line> lines;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t nl = text.find('\n', pos);
+        const size_t stop = nl == std::string_view::npos ? text.size() : nl + 1;
+        std::string_view all = text.substr(pos, stop - pos);
+        std::string_view body = all;
+        while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) body.remove_suffix(1);
+        lines.push_back({body, all.substr(body.size())});
+        pos = stop;
+    }
+    std::string out;
+    out.reserve(text.size() + key.size() + value.size() + 16);
+    bool inSection = false, found = false, sectionSeen = false;
+    size_t insertAt = std::string::npos;  // in `out`: after the section's last non-blank line
+    for (const Line& l : lines) {
+        if (const auto s = SectionOf(l.body)) {
+            inSection = SameName(*s, section);
+            sectionSeen = sectionSeen || inSection;
+        } else if (inSection) {
+            const std::string_view t = Trim(l.body);
+            const size_t eq = l.body.find('=');
+            if (!t.empty() && t.front() != ';' && t.front() != '#' && eq != std::string_view::npos &&
+                SameName(Trim(l.body.substr(0, eq)), key)) {
+                std::string_view rest = l.body.substr(eq + 1);
+                size_t lead = 0;
+                while (lead < rest.size() && (rest[lead] == ' ' || rest[lead] == '\t')) ++lead;
+                size_t comment = rest.find_first_of(";#", lead);
+                out.append(l.body.substr(0, eq + 1 + lead));
+                out.append(value);
+                if (comment != std::string_view::npos) {
+                    size_t ws = comment;
+                    while (ws > lead && (rest[ws - 1] == ' ' || rest[ws - 1] == '\t')) --ws;
+                    out.append(ws == comment ? std::string_view(" ") : rest.substr(ws, comment - ws));
+                    out.append(rest.substr(comment));
+                }
+                out.append(l.end);
+                found = true;
+                insertAt = out.size();
+                continue;
+            }
+        }
+        out.append(l.body);
+        out.append(l.end);
+        if (inSection && !Trim(l.body).empty()) insertAt = out.size();
+    }
+    if (found) return out;
+    const std::string line = std::string(key) + "=" + std::string(value) + eol;
+    if (sectionSeen && insertAt != std::string::npos) {
+        // after that line's end (a last line without one gets it first)
+        out.insert(insertAt, insertAt > 0 && out[insertAt - 1] != '\n' ? eol + line : line);
+        return out;
+    }
+    if (!out.empty() && out.back() != '\n') out.append(eol);
+    if (!out.empty()) out.append(eol);
+    out.append("[").append(section).append("]").append(eol).append(line);
+    return out;
+}
+
+bool SaveUpscalerState(const std::wstring& path, bool on, const char* mode, std::string* error) {
+    std::string raw;
+    {
+        HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) {
+            if (error) *error = "cannot open the ini (error " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        LARGE_INTEGER size{};
+        bool ok = GetFileSizeEx(f, &size) && size.QuadPart < (16 << 20);
+        if (ok && size.QuadPart > 0) {
+            raw.resize(static_cast<size_t>(size.QuadPart));
+            DWORD got = 0;
+            ok = ReadFile(f, raw.data(), static_cast<DWORD>(raw.size()), &got, nullptr) != FALSE &&
+                 got == raw.size();
+        }
+        CloseHandle(f);
+        if (!ok) {
+            if (error) *error = "cannot read the ini";
+            return false;
+        }
+    }
+    if (raw.size() >= 2 && ((static_cast<uint8_t>(raw[0]) == 0xFF && static_cast<uint8_t>(raw[1]) == 0xFE) ||
+                            (static_cast<uint8_t>(raw[0]) == 0xFE && static_cast<uint8_t>(raw[1]) == 0xFF))) {
+        if (error) *error = "the ini is saved as UTF-16 (save it as UTF-8 or ANSI to let the mod update it)";
+        return false;
+    }
+    const bool bom = raw.size() >= 3 && raw.compare(0, 3, "\xEF\xBB\xBF") == 0;
+    std::string text = SetIniValue(std::string_view(raw).substr(bom ? 3 : 0), "Upscaler", "StartOn", on ? "1" : "0");
+    if (mode) text = SetIniValue(text, "Upscaler", "Mode", mode);
+    if (bom) text.insert(0, "\xEF\xBB\xBF");
+    if (text == raw) return true;
+    const std::wstring tmp = path + L".tmp";
+    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        if (error) *error = "cannot create OPWSUpscale.ini.tmp (error " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+    DWORD put = 0;
+    const bool wrote = WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) != FALSE &&
+                       put == text.size() && FlushFileBuffers(f) != FALSE;
+    CloseHandle(f);
+    if (!wrote || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (error) *error = "cannot replace the ini (error " + std::to_string(GetLastError()) + ")";
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
 }
 
 FileStamp StampOf(const std::wstring& path) {

@@ -1,6 +1,6 @@
 # OPWSUpscale - technical reference
 
-This is the detailed reference of **OPWSUpscale 1.0.0** for ONE PIECE WORLD SEEKER (Steam build 4402468, PE timestamp
+This is the detailed reference of **OPWSUpscale 1.0.1** for ONE PIECE WORLD SEEKER (Steam build 4402468, PE timestamp
 `0x5DD2F17E`): what each feature does and how, every setting, the developer tools, the log lines and the tests. The
 [README](../README.md) covers requirements, installation and the everyday use; the original design analysis, with the
 engine addresses, is in [architecture.md](architecture.md).
@@ -42,7 +42,7 @@ The steps are in the [README](../README.md#installation). What the scripts do:
 - Every script takes the game folder as its first argument. Without it (for example when you double-click the script),
   the script looks for `OPWS.exe` in the current folder, in its own folder, in the two folders above it and in the
   default Steam library (`C:\Program Files (x86)\Steam\steamapps\common\ONE PIECE WORLD SEEKER`), so a package kept as
-  a subfolder of the game folder (for example `<game folder>\OPWSUpscale-1.0.0`) needs no argument. Each script stops
+  a subfolder of the game folder (for example `<game folder>\OPWSUpscale-1.0.1`) needs no argument. Each script stops
   with an error if it cannot find `OPWS.exe`.
 - Do not unpack the package into the game folder, `scripts\` or `plugins\`, or into any subfolder of `scripts\` or
   `plugins\`: the ASI loader searches those recursively and would also load the package's own `OPWSUpscale.asi`, so
@@ -76,6 +76,8 @@ defaults). **Insert** opens OptiScaler's own menu: it is an OptiScaler key, not 
 
 - A key reacts only while the game window has the focus, once per press.
 - F10 is ignored until the upscaler exists (the first ~3 s): the log says so and the toast shows `starting`.
+- With `[Upscaler] SaveState=1` (the default), each F10 and F11 change is written to `StartOn` and `Mode` in the ini,
+  so the next start keeps it; see [Saving the upscaler state](#saving-the-upscaler-state).
 - Key names: `none`, `F1`-`F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp`, `PageDown`, `Pause`, `ScrollLock`,
   `A`-`Z`, `0`-`9`, `Numpad0`-`Numpad9`, or a virtual-key code `0x01`-`0xFE`. `none` (or an empty value) turns a key
   off; `0` is the digit-0 key.
@@ -97,7 +99,7 @@ the HUD when both mods are installed. With OPWSFix alone there is no HUD.
   `StartupSeconds` (10 s, counting only while the game window has the focus). **Home** hides it early, and shows or
   hides it at any time.
 - **Contents:** the title `OPWS mods` with the hint `Home: hide`, then one section per mod:
-  - `OPWSUpscale 1.0.0`: `Upscaler` (`ON`, `OFF`, `starting`, `error` or `unavailable`) and `Upscaler mode` (the mode
+  - `OPWSUpscale 1.0.1`: `Upscaler` (`ON`, `OFF`, `starting`, `error` or `unavailable`) and `Upscaler mode` (the mode
     name). `error` means the upscaler stopped or its recreation failed and F10 tries again; `unavailable` means the
     upscaler cannot run in this session (the log says why). Which upscaler runs is shown by OptiScaler's overlay.
     The developer tools get a row only when their key is bound.
@@ -207,7 +209,7 @@ Every key is documented in the file. Changes apply the next time the game starts
 
 | Section | Main keys (default) |
 |---|---|
-| `[Upscaler]` | `Enabled=1` (`0` = the mod never touches the image), `StartOn=1`, `ToggleKey=F10`, `ModeKey=F11`, `Mode=Quality` (`NativeAA`, `Quality`, `Balanced`, `Performance`, `UltraPerformance`), `Sharpness=0` (handed to the upscaler, 0 to 1). Live: `SkipGameTaa=1`, `InPlaceOutput=1`, `OutlineFix=1`, `OutlineThinning=0.25` (0 to 0.6), `MipBias=1`, `MipBiasOffset=0` (-2 to 4). |
+| `[Upscaler]` | `Enabled=1` (`0` = the mod never touches the image), `StartOn=1`, `ToggleKey=F10`, `ModeKey=F11`, `Mode=Quality` (`NativeAA`, `Quality`, `Balanced`, `Performance`, `UltraPerformance`), `Sharpness=0` (handed to the upscaler, 0 to 1), `SaveState=1` (F10 and F11 write `StartOn` and `Mode`; see below). Live: `SkipGameTaa=1`, `InPlaceOutput=1`, `OutlineFix=1`, `OutlineThinning=0.25` (0 to 0.6), `MipBias=1`, `MipBiasOffset=0` (-2 to 4). |
 | `[GpuQueue]` | Live: `Mode=1` (0 = the game's pacing, 1 = early release, 2 = no wait, for comparison only), `MaxFrameLatency=1` (1 to 3, mode 2 only), `ReleaseAt=0` (0 = marker after the TAA/upscaler, 1 = before it), `MaxRunwayMs=1.0` (0.1 to 10). `Measure=0`, `ToggleKey=none`. |
 | `[CPU]` | Live: `QuietGpuWait=1`, `AssetYieldSleep=1`. `ToggleKey=none`. |
 | `[HUD]` | See [On-screen HUD](#on-screen-hud). |
@@ -216,6 +218,28 @@ Every key is documented in the file. Changes apply the next time the game starts
 The upscaler mode sets the game's render scale while the upscaler is on (the game's dynamic resolution is set aside);
 F10 turns the upscaler off and gives the scale back to the game. Render sizes at 3440x1440: Quality 2293x960, Balanced
 2023x847, Performance 1720x720, Ultra Performance 1146x480.
+
+### Saving the upscaler state
+
+With `[Upscaler] SaveState=1` (the default; a missing line behaves the same, so an ini kept from 1.0.0 has it on),
+the choices made with `ToggleKey` (F10) and `ModeKey` (F11) are written back to the ini, so the game starts the way
+it was left. `SaveState=0` restores the 1.0.0 behaviour: `StartOn` and `Mode` change only when you edit them.
+
+- What is written: `StartOn` (`1`/`0`) after each F10 press that switches the upscaler on or off, or that tries again
+  after the upscaler stopped (`StartOn=1`); `StartOn` and `Mode` after each F11 press, the mode spelled without spaces
+  (`NativeAA`, `Quality`, `Balanced`, `Performance`, `UltraPerformance`); F11 also works, and saves, while the
+  upscaler is off or still `starting`. When only Native AA is available (no quality modes in this session), `Mode` is
+  left as it is. Ignored presses (F10 while `starting` or `unavailable`, F11 while `unavailable` or with Native AA
+  only) and the F10 press that retries a failed recreation write nothing.
+- How: the file is read again at each press and changed in place. Only the value of `StartOn` and `Mode` in
+  `[Upscaler]` changes; comments (also an inline `;` or `#` comment on those lines), spacing, the other keys, the line
+  ends (CRLF or LF) and a UTF-8 BOM are kept. A missing key is added after the last non-blank line of `[Upscaler]`, a
+  missing section at the end of the file. The new text goes to `OPWSUpscale.ini.tmp`, which then replaces the ini, so the ini
+  is never half-written. A file that already holds those values is not rewritten.
+- The write happens off the render thread; with fast presses the last one wins. `StartOn` and `Mode` are not live
+  settings, so it does not produce an `ini reloaded` line.
+- An ini saved as UTF-16 is left alone (the log says so); save it as UTF-8 or ANSI. If the ini is open in a text
+  editor, reload it there before saving it, or the editor writes the old values back.
 
 ## Troubleshooting
 
@@ -227,7 +251,7 @@ F10 turns the upscaler off and gives the scale back to the game. Render sizes at
 - `scripts\OPWSFix.log` and `scripts\OPWSFix.prev.log`: OPWSFix, which also logs crashes (below).
 
 Useful lines in `OPWSUpscale.log`:
-- `OPWSUpscale 1.0.0 | upscaler enabled (start on, toggle key F10, mode Quality, mode key F11, ...) | HUD key Home |
+- `OPWSUpscale 1.0.1 | upscaler enabled (start on, toggle key F10, mode Quality, mode key F11, ...) | HUD key Home |
   ...`: the settings in use.
 - `WARNING ...`: an ini value that was not used as written, an unknown key, a key clash, or a missing ini.
 - `PE timestamp ... is not the supported build` and `signatures: N/M resolved`: see [Compatibility](#compatibility).
@@ -238,6 +262,13 @@ Useful lines in `OPWSUpscale.log`:
   the first time, then after 1 and 10 more minutes with its frame count if it still occurs, then no more.
 - `Upscaler: OptiScaler produced no image for N frames in a row - back to the game's TAA`: press F10 to try again.
 - `Upscaler: the game recreated its D3D11 device ...`: the upscaler is off until the game restarts.
+- `Upscaler: saved to the ini for the next start: StartOn=1 Mode=Balanced` (`Mode=` is left out when only Native AA
+  is available): an F10 or F11 choice was written, or the ini already held it
+  ([`SaveState`](#saving-the-upscaler-state)).
+- `Upscaler: could not save the state to the ini - <reason>`: the ini was not changed, for example `the ini is saved
+  as UTF-16 (save it as UTF-8 or ANSI to let the mod update it)`, `cannot open the ini (error N)`,
+  `cannot create OPWSUpscale.ini.tmp (error N)` (a folder that cannot be written) or
+  `cannot replace the ini (error N)` (for example a read-only ini).
 - `HUD: on | ...`, `HUD: off ([HUD] Enabled=0)` or `HUD: <reason> - HUD off for this session`.
 - `HUD: OPWSFix is not loaded ...`, `HUD: OPWSFix.asi is loaded but has no OPWSFix_GetHudState ...` (that OPWSFix
   build is not the matching release: install the matching one) or `HUD: OPWSFix 1.0.0 reports N row(s)`.
@@ -259,13 +290,18 @@ compare the image).
 **A key does nothing.** The game window must have the focus. Check the `WARNING` lines (clashes) and, for F10, whether
 the upscaler is still `starting`, `error` or `unavailable`.
 
+**The game does not start the way F10/F11 left it.** Check `[Upscaler] SaveState=1` and the `Upscaler: saved to the
+ini` or `Upscaler: could not save the state to the ini` line after the press (see
+[Saving the upscaler state](#saving-the-upscaler-state)).
+
 ## Compatibility
 
 - Made for the Steam build 4402468 (PE timestamp `0x5DD2F17E`). On another build each feature is installed only if its
   signatures and bytes still match; the log says which ones were skipped. Several features (pass detail, CPU savings,
   the GPU queue's readback gate, the in-place upscaler output, the experiments) check the exact bytes of this build.
 - **OPWSFix:** made to run together. The two patch different places and share `winmm.dll`; OPWSUpscale's HUD shows
-  OPWSFix's keys. Keep the two mods at the same release (the HUD API version is checked and logged).
+  OPWSFix's keys. Keep both mods at their current releases (the HUD API version is checked and logged; 1.0.1 uses the
+  same HUD API as 1.0.0, so OPWSFix 1.0.0 works with it).
 - **OptiScaler:** install it as `dxgi.dll` (`winmm.dll` is the ASI loader). This mod only calls OptiScaler's NGX
   exports; the HUD works with OptiScaler's swap-chain wrapper and is drawn under OptiScaler's overlay.
 - With the game's supersampling option above 100%, the upscaler modes are relative to the already raised internal
@@ -280,6 +316,9 @@ the upscaler is still `starting`, `error` or `unavailable`.
 `build\opwsu_tests.exe --unit` covers:
 - the ini parser (values, key names, clash rules, live reload) and the shipped `dist/OPWSUpscale.ini` (equal to the
   code defaults, every key present, no warnings, ASCII);
+- the `SaveState` write-back (values changed in place with their comments and spacing, CRLF kept, missing keys and
+  sections added, commented-out keys and other sections left alone, a round trip through a file with a UTF-8 BOM,
+  a missing file reported as an error);
 - the statistics, the CPU/GPU verdict and the A/B logic;
 - the chaining of nodes in the engine's command list;
 - the validation math: reprojection with a synthetic engine camera, the choice of motion-vector encoding, the sub-pixel

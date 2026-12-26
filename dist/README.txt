@@ -43,6 +43,10 @@ F11     next mode: Native AA, Quality, Balanced, Performance, Ultra Performance
 Home    show/hide the hotkey panel
 Insert  OptiScaler's menu (an OptiScaler key: shows and changes the upscaler)
 
+What you choose with F10 and F11 is saved to StartOn and Mode in
+OPWSUpscale.ini, so the game starts the way you left it. [Upscaler]
+SaveState=0 turns that off.
+
 Settings: <game folder>\scripts\OPWSUpscale.ini (every key is documented there)
 Log:      <game folder>\scripts\OPWSUpscale.log
 

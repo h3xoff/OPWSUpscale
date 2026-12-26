@@ -23,7 +23,8 @@ and high resolutions, mouse camera), whose ASI loader it uses.
   (1/1.5), Balanced (1/1.7), Performance (1/2) and Ultra Performance (1/3). Post-processing and the UI stay at full
   resolution, the black outlines keep their full-resolution thickness and the textures keep their full-resolution
   detail (mip bias).
-- **F10** switches between the upscaler and the game's TAA at any time, to compare.
+- **F10** switches between the upscaler and the game's TAA at any time, to compare. What you leave set with F10 and
+  F11 is saved, so the game starts the way you left it.
 - **Safe fallback.** Anything unexpected (OptiScaler missing, a failure, a frame OptiScaler did not write) leaves the
   frame to the game's TAA instead of a broken image.
 - **GPU queue.** The game waits for the GPU to finish a frame before it sends the next one, so the GPU idles between
@@ -112,11 +113,11 @@ Close the game first. `<game folder>` is the folder that contains `OPWS.exe`.
 
 1. **Install OPWSFix** ([instructions](https://github.com/h3xoff/OPWSFix)). It puts the Ultimate ASI Loader
    (`winmm.dll`) into the game folder.
-2. **Install OPWSUpscale.** Download `OPWSUpscale-1.0.0.zip` from the
+2. **Install OPWSUpscale.** Download `OPWSUpscale-1.0.1.zip` from the
    [releases](https://github.com/h3xoff/OPWSUpscale/releases) and extract it into a folder of its own, **not**
    into the game folder, `scripts\` or `plugins\` (the ASI loader would load the package's copy too). The
-   recommended place is a subfolder of the game folder, such as `<game folder>\OPWSUpscale-1.0.0`.
-   - **Double-click `install.cmd`** when the extracted `OPWSUpscale-1.0.0` folder is inside the game folder (directly
+   recommended place is a subfolder of the game folder, such as `<game folder>\OPWSUpscale-1.0.1`.
+   - **Double-click `install.cmd`** when the extracted `OPWSUpscale-1.0.1` folder is inside the game folder (directly
      or one folder below it), or when the game is in the default Steam library
      (`C:\Program Files (x86)\Steam\steamapps\common`). It then finds the game by itself.
    - **Otherwise** (for example the package is in `Downloads` and the game is in another Steam library), open a
@@ -187,6 +188,10 @@ appear in the HUD.
 The keys react only while the game window has the focus. They can be changed in `scripts\OPWSUpscale.ini`
 (`[Upscaler] ToggleKey`, `[Upscaler] ModeKey`, `[HUD] ShowKey`; `none` turns a key off).
 
+What you choose with **F10** (upscaler on/off) and **F11** (mode) is written to `StartOn` and `Mode` in the ini, so
+the next start keeps it. `[Upscaler] SaveState=0` turns that off (an ini kept from 1.0.0 has no `SaveState` line
+and behaves as `SaveState=1`; add the line to change it).
+
 ## Configuration
 
 The settings are in `<game folder>\scripts\OPWSUpscale.ini`; every key is documented in the file. Changes apply at
@@ -196,8 +201,9 @@ The highlights:
 | Setting | Default | Meaning |
 |---|---|---|
 | `[Upscaler] Enabled` | `1` | `0` = the mod never touches the image. |
-| `[Upscaler] StartOn` | `1` | `0` = start with the game's TAA (F10 turns the upscaler on). |
-| `[Upscaler] Mode` | `Quality` | Starting mode: `NativeAA`, `Quality`, `Balanced`, `Performance`, `UltraPerformance`. |
+| `[Upscaler] StartOn` | `1` | `0` = start with the game's TAA (F10 turns the upscaler on). F10 updates it (see `SaveState`). |
+| `[Upscaler] Mode` | `Quality` | Starting mode: `NativeAA`, `Quality`, `Balanced`, `Performance`, `UltraPerformance`. F11 updates it (see `SaveState`). |
+| `[Upscaler] SaveState` | `1` | `1` = what you choose with F10 and F11 is saved to `StartOn` and `Mode` (comments and layout of the file are kept); `0` = they change only when you edit them. |
 | `[Upscaler] Sharpness` | `0` | Sharpening handed to the upscaler, 0 to 1. OptiScaler's menu has its own setting too. |
 | `[Upscaler] OutlineThinning` | `0.25` | (live) Thins the black outlines more at lower resolutions, 0 to 0.6. |
 | `[Upscaler] MipBiasOffset` | `0` | (live) Texture sharpness in upscaling modes: -0.5 or -1 = sharper, more shimmering. |
@@ -240,6 +246,12 @@ FSR 3.1 (`fsr31`) to rule that out.
 
 **Nothing changes when I press F10.** Check that the game's anti-aliasing is TAA, and that the upscaler is not still
 `starting` (the first ~3 s). Keys react only while the game window has the focus.
+
+**The game does not start the way I left it with F10/F11.** Check `[Upscaler] SaveState=1` and the log line after
+the key press: `Upscaler: saved to the ini for the next start: StartOn=.. Mode=..` or
+`Upscaler: could not save the state to the ini - <reason>`. An ini saved as UTF-16 is not changed (save it as UTF-8
+or ANSI). If the ini is open in a text editor, reload it there before you save it, or the editor writes the old
+values back.
 
 **A short hitch the first time a mode is selected.** With FSR 4 the driver loads another network for the new mode.
 With `[InitFlags] DynamicResolution=true` in `OptiScaler.ini` this may go away (FSR 4 then uses a single dynamic

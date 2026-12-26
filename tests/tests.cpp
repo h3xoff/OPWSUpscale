@@ -172,6 +172,41 @@ void ValueParsingTests() {
         CHECK(Config{}.upscalerStartOn && ParseConfig("[upscaler]\nstarton=yes\n", nullptr).upscalerStartOn);
         CHECK(!ParseConfig("[Upscaler]\nStartOn=off ; the game's TAA first\n", nullptr).upscalerStartOn);
     }
+    // SaveState: the toggle/mode keys' choices written back in place
+    {
+        CHECK(Config{}.upscalerSaveState && !ParseConfig("[Upscaler]\nSaveState=0\n", nullptr).upscalerSaveState);
+        const std::string ini = "; head\r\n[GpuQueue]\r\nMode=1\r\n\r\n[Upscaler]\r\n; StartOn comment\r\n"
+                                "StartOn = 0 ; the game's TAA\r\nMode=Quality\r\n\r\n[HUD]\r\nEnabled=1\r\n";
+        std::string s = SetIniValue(ini, "Upscaler", "StartOn", "1");
+        s = SetIniValue(s, "upscaler", "mode", "Performance");
+        CHECK(s == "; head\r\n[GpuQueue]\r\nMode=1\r\n\r\n[Upscaler]\r\n; StartOn comment\r\n"
+                   "StartOn = 1 ; the game's TAA\r\nMode=Performance\r\n\r\n[HUD]\r\nEnabled=1\r\n");
+        CHECK(SetIniValue(s, "Upscaler", "StartOn", "1") == s);  // unchanged: same text
+        const Config c = ParseConfig(s, nullptr);
+        CHECK(c.upscalerStartOn && c.upscalerMode == static_cast<int>(UpscalerMode::Performance) && c.live.gqMode == 1);
+        // missing key: after the section's last line (before the blank line); missing section: appended
+        CHECK(SetIniValue("[Upscaler]\nEnabled=1\n\n[HUD]\n", "Upscaler", "StartOn", "1") ==
+              "[Upscaler]\nEnabled=1\nStartOn=1\n\n[HUD]\n");
+        CHECK(SetIniValue("[Upscaler]\nEnabled=1", "Upscaler", "StartOn", "0") == "[Upscaler]\nEnabled=1\nStartOn=0\n");
+        CHECK(SetIniValue("[HUD]\nEnabled=1\n", "Upscaler", "StartOn", "1") == "[HUD]\nEnabled=1\n\n[Upscaler]\nStartOn=1\n");
+        CHECK(SetIniValue("", "Upscaler", "StartOn", "1") == "[Upscaler]\nStartOn=1\n");
+        // a commented-out key and the same key in another section are left alone
+        CHECK(SetIniValue("[Upscaler]\n;StartOn=0\nStartOn=0#x\n", "Upscaler", "StartOn", "1") ==
+              "[Upscaler]\n;StartOn=0\nStartOn=1 #x\n");
+        // the file round trip (temporary copy)
+        const std::wstring path = TempIni("\xEF\xBB\xBF[Upscaler]\r\nStartOn=0\r\nMode=Quality\r\n");
+        std::string error;
+        CHECK(SaveUpscalerState(path, true, "UltraPerformance", &error));
+        std::string back;
+        CHECK(ReadIniFile(path, &back));
+        const Config r = ParseConfig(back, nullptr);
+        CHECK(r.upscalerStartOn && r.upscalerMode == static_cast<int>(UpscalerMode::UltraPerformance));
+        CHECK(SaveUpscalerState(path, false, nullptr, &error));
+        CHECK(ReadIniFile(path, &back) && !ParseConfig(back, nullptr).upscalerStartOn &&
+              ParseConfig(back, nullptr).upscalerMode == static_cast<int>(UpscalerMode::UltraPerformance));
+        DeleteFileW(path.c_str());
+        CHECK(!SaveUpscalerState(path, true, nullptr, &error) && !error.empty());  // missing file: an error
+    }
     // names of earlier versions are not read: the old [FSR] section gets one warning naming [Upscaler], the old
     // StartWithFsr key one naming StartOn; other unknown keys still get their own warning
     {

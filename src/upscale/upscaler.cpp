@@ -4,10 +4,14 @@
 
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <optional>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "cmdbuf.h"
+#include "config.h"
 #include "d3dutil.h"
 #include "hud.h"
 #include "inplace.h"
@@ -96,6 +100,11 @@ std::atomic<bool> g_fault{false};    // OptiScaler raised an exception: the upsc
 std::atomic<bool> g_stalled{false};  // the upscaler stopped writing its output: off until the toggle key retries
 bool g_upscale = false;              // Phase 4 hooks installed: render scale below 1 allowed
 std::atomic<int> g_mode{1};          // UpscalerMode
+// [Upscaler] SaveState: the toggle and mode keys' choices written back to StartOn/Mode, so the next start keeps them.
+// Written off the present path; each write takes the state current when it runs, so the last one always wins.
+bool g_saveState = false;
+std::wstring g_iniPath;
+std::mutex g_saveMutex;
 std::atomic<int> g_pending{0};  // nodes of the current feature generation recorded and not executed yet
 // Bumped when the feature is released: a node of an older generation (one that ran later than assumed) never
 // evaluates with its released handle and is not counted in g_pending anymore.
@@ -756,6 +765,8 @@ void Init(const EngineRefs& eng, const Config& cfg, HMODULE self, const std::wst
     g_toggleBound = cfg.upscalerToggleKey != 0;
     g_retryHint = g_toggleBound ? g_toggleKey + " tries again" : "no [Upscaler] ToggleKey to try again";
     g_on = cfg.upscalerStartOn;
+    g_saveState = cfg.upscalerSaveState;
+    g_iniPath = dataDir + L"OPWSUpscale.ini";
     g_state = State::Waiting;
 }
 
@@ -986,6 +997,24 @@ const void* PostInput(const void* obj) {
     return g_postObj;
 }
 
+void SaveState() {
+    if (!g_saveState) return;
+    std::thread([] {
+        std::lock_guard<std::mutex> lock(g_saveMutex);
+        const bool on = g_on.load();
+        std::string mode;
+        if (g_upscale)  // with Native AA only (no quality modes) the ini's Mode is kept
+            for (const char* c = UpscalerModeName(static_cast<UpscalerMode>(g_mode.load())); *c; ++c)
+                if (*c != ' ') mode += *c;
+        std::string error;
+        if (SaveUpscalerState(g_iniPath, on, g_upscale ? mode.c_str() : nullptr, &error))
+            OPWS_LOG("Upscaler: saved to the ini for the next start: StartOn=%d%s%s", on ? 1 : 0,
+                     g_upscale ? " Mode=" : "", mode.c_str());
+        else
+            OPWS_LOG("Upscaler: could not save the state to the ini - %s", error.c_str());
+    }).detach();
+}
+
 void OnPrePresent(int64_t nowUs, bool togglePressed, bool modePressed) {
     const State st = g_state.load();
     if (st == State::Off) return;
@@ -1014,6 +1043,7 @@ void OnPrePresent(int64_t nowUs, bool togglePressed, bool modePressed) {
             hud::Notify("Upscaler mode", "Native AA only", g_modeKey);
         } else {
             g_mode = static_cast<int>(NextUpscalerMode(static_cast<UpscalerMode>(g_mode.load())));
+            SaveState();
             hud::Notify("Upscaler mode", UpscalerModeName(static_cast<UpscalerMode>(g_mode.load())), g_modeKey);
             if (g_featW)
                 LogMode(g_on && st == State::Ready ? "" : "(applies when the upscaler is on) ");
@@ -1027,12 +1057,14 @@ void OnPrePresent(int64_t nowUs, bool togglePressed, bool modePressed) {
         g_misses = 0;
         g_on = true;
         g_resetNext = true;
+        SaveState();
         OPWS_LOG("Upscaler: trying again");
         hud::Notify("Upscaler", "ON", g_toggleKey);
     } else if (togglePressed && st == State::Ready) {
         const bool on = !g_on.load();
         g_on = on;
         if (on) g_resetNext = true;
+        SaveState();
         OPWS_LOG("Upscaler: %s", on ? "ON (OptiScaler's overlay, Insert, shows which upscaler runs)"
                                     : "off - the game's TAA");
         hud::Notify("Upscaler", on ? "ON" : "OFF", g_toggleKey);

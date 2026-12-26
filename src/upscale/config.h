@@ -88,6 +88,7 @@ struct Config {
     float upscalerSharpness = 0.f;      // Sharpness 0..1, handed to the upscaler through NGX
     int upscalerMode = 1;               // Mode: UpscalerMode at start (1 = Quality)
     uint32_t upscalerModeKey = 0x7A;    // ModeKey: F11, cycles the modes
+    bool upscalerSaveState = true;      // SaveState: ToggleKey/ModeKey changes written back to StartOn/Mode
     LiveSettings live;
 
     // [Diagnostics] (Phase 5)
@@ -179,6 +180,16 @@ LiveSettings ParseLiveSettings(std::string_view text, std::vector<std::string>* 
 // "[Section] Key" of every setting ParseConfig reads that `text` does not contain (tests: the shipped ini is complete).
 std::vector<std::string> SettingsMissingFrom(std::string_view text);
 Config LoadConfig(const std::wstring& iniPath, IniReport* report = nullptr);
+
+// ---- saving the upscaler state ----
+// `text` (an ini) with `key` of [section] set to `value`: every such line keeps its own spelling, spacing before the
+// value and inline comment (; or #); a missing key goes after the section's last line, a missing section at the end.
+// Line ends follow the text (CRLF when it has any).
+std::string SetIniValue(std::string_view text, std::string_view section, std::string_view key, std::string_view value);
+// Writes StartOn (and Mode when `mode` is set) to [Upscaler] of the ini at `path`: read, changed in place, written to
+// a temporary file that then replaces the ini (never half-written). UTF-16 files are left alone. False + `error`
+// when the file cannot be read or written; true when it already held these values.
+bool SaveUpscalerState(const std::wstring& path, bool on, const char* mode, std::string* error);
 
 // ---- live reload ----
 // Size and last-write time of the ini; exists = false when it cannot be found.
